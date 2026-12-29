@@ -124,3 +124,20 @@ func TestMultiPortsUDPMux(t *testing.T) {
 
 	require.True(t, balancedPorts[0] == 8000 || balancedPorts[0] == 8001, "Balanced ports should be either 8000 or 8001")
 }
+
+func TestMultiPortsUDPMux_KeepsOrder(t *testing.T) {
+	var muxes []ice.UDPMux
+	var expected []string
+	for _, ip := range []string{"192.168.50.3", "10.77.0.3", "172.16.0.3", "10.0.0.3", "192.168.1.3"} {
+		for _, port := range []int{8000, 8001} {
+			muxes = append(muxes, &mockUDPMux{addrs: []net.Addr{&net.UDPAddr{IP: net.ParseIP(ip), Port: port}}})
+		}
+		expected = append(expected, ip)
+	}
+
+	var ips []string
+	for _, addr := range NewMultiPortsUDPMux(muxes, nil).GetListenAddresses() {
+		ips = append(ips, addr.(*net.UDPAddr).IP.String())
+	}
+	require.Equal(t, expected, ips)
+}

@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/ice/v4"
 	"github.com/pion/stun/v3"
 	"github.com/pion/webrtc/v4"
 	"github.com/stretchr/testify/require"
@@ -228,4 +229,53 @@ func startSTUNServer(t *testing.T, network, addr string, external net.IP, delay 
 		}
 	}()
 	return conn.LocalAddr().String()
+}
+
+type listenAddrMux struct {
+	ice.UDPMux
+	addr net.UDPAddr
+}
+
+func (m *listenAddrMux) GetListenAddresses() []net.Addr {
+	return []net.Addr{&m.addr}
+}
+
+func Test_sortMuxesByLocalIP(t *testing.T) {
+	newMuxes := func() []ice.UDPMux {
+		var muxes []ice.UDPMux
+		for _, ip := range []string{"10.77.0.3", "192.168.50.3", "172.16.0.3"} {
+			for _, port := range []int{7882, 7883} {
+				muxes = append(muxes, &listenAddrMux{addr: net.UDPAddr{IP: net.ParseIP(ip), Port: port}})
+			}
+		}
+		return muxes
+	}
+	addrs := func(muxes []ice.UDPMux) []string {
+		var addrs []string
+		for _, mux := range muxes {
+			addrs = append(addrs, mux.GetListenAddresses()[0].String())
+		}
+		return addrs
+	}
+
+	muxes := newMuxes()
+	require.True(t, sortMuxesByLocalIP(net.ParseIP("192.168.50.3"), muxes))
+	require.Equal(t, []string{
+		"192.168.50.3:7882", "192.168.50.3:7883",
+		"10.77.0.3:7882", "10.77.0.3:7883",
+		"172.16.0.3:7882", "172.16.0.3:7883",
+	}, addrs(muxes))
+
+	// an address that is filtered out leaves the order as it is
+	muxes = newMuxes()
+	require.False(t, sortMuxesByLocalIP(net.ParseIP("10.1.1.1"), muxes))
+	require.Equal(t, addrs(newMuxes()), addrs(muxes))
+
+	require.False(t, sortMuxesByLocalIP(net.ParseIP("10.77.0.3"), nil))
+}
+
+func Test_routedLocalIP(t *testing.T) {
+	ip, err := routedLocalIP("127.0.0.1")
+	require.NoError(t, err)
+	require.True(t, ip.Equal(net.IPv4(127, 0, 0, 1)), ip)
 }
