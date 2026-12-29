@@ -55,7 +55,10 @@ func (mpa *multiPortsAddress) next() net.Addr {
 func NewMultiPortsUDPMux(muxes []ice.UDPMux, standalonePortMuxes []ice.UDPMux) *MultiPortsUDPMux {
 	mux := ice.NewMultiUDPMuxDefault(append(muxes, standalonePortMuxes...)...)
 
+	// Keep the order of muxes. When several local addresses map to the same external address,
+	// the ice agent gathers a candidate for the first one only.
 	ipToAddrs := make(map[string]*multiPortsAddress)
+	multiPortsAddresses := make([]*multiPortsAddress, 0, len(muxes))
 	for _, mux := range muxes {
 		for _, addr := range mux.GetListenAddresses() {
 			udpAddr, _ := addr.(*net.UDPAddr)
@@ -63,17 +66,15 @@ func NewMultiPortsUDPMux(muxes []ice.UDPMux, standalonePortMuxes []ice.UDPMux) *
 			if mpa, ok := ipToAddrs[ip]; ok {
 				mpa.addresseMuxes = append(mpa.addresseMuxes, &addrMux{addr})
 			} else {
-				ipToAddrs[ip] = &multiPortsAddress{
+				mpa = &multiPortsAddress{
 					addresseMuxes: []*addrMux{{addr}},
 				}
+				ipToAddrs[ip] = mpa
+				multiPortsAddresses = append(multiPortsAddresses, mpa)
 			}
 		}
 	}
 
-	multiPortsAddresses := make([]*multiPortsAddress, 0, len(ipToAddrs))
-	for _, mpa := range ipToAddrs {
-		multiPortsAddresses = append(multiPortsAddresses, mpa)
-	}
 	return &MultiPortsUDPMux{
 		MultiUDPMuxDefault:  mux,
 		multiPortsAddresses: multiPortsAddresses,
